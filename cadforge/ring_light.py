@@ -156,11 +156,38 @@ def _smith(c, a2):
     return 2 * c / (c + np.sqrt(a2 + (1 - a2) * c * c) + 1e-9)
 
 
-def shade(T, col, coat, N, good, L, eye, look, half, W, H, shine=None, back=1):
+def soften(T, group=None, crease=50.0):
+    """A direction for each corner, averaged over the faces that meet there, so round shapes look round.
+
+    group: a number per triangle; only triangles of one group are averaged. Faces that differ by more than `crease`
+    degrees are not mixed, so edges stay sharp.
+    """
+    n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    flat = n / (np.linalg.norm(n, axis=1)[:, None] + 1e-12)
+    key = np.round(T.reshape(-1, 3) / (np.ptp(T) * 1e-6 + 1e-12)).astype(np.int64)
+    key = np.c_[key, np.repeat(np.zeros(len(T), int) if group is None else group, 3)]
+    same = np.unique(key, axis=0, return_inverse=True)[1].ravel()
+    n, flat = np.repeat(n, 3, 0), np.repeat(flat, 3, 0)
+    order = np.argsort(same, kind="stable")
+    count = np.bincount(same)
+    start = np.cumsum(count) - count
+    out = flat.copy()
+    for m in np.unique(count[count > 1]):  # all places where m corners meet, compared pair by pair
+        spots = start[count == m]
+        for part in np.array_split(spots, len(spots) * m * m // 2_000_000 + 1):
+            i = order[part[:, None] + np.arange(m)]
+            near = np.matmul(flat[i], flat[i].transpose(0, 2, 1)) > math.cos(math.radians(crease))
+            total = np.matmul(near.astype(float), n[i])
+            size = np.linalg.norm(total, axis=2, keepdims=True)
+            out[i] = np.where(size > 1e-12, total / (size + 1e-300), flat[i])
+    return out.reshape(-1, 3, 3)
+
+
+def shade(T, col, coat, N, good, L, eye, look, half, W, H, shine=None, back=1, soft=None):
     """The picture from `eye`, as plain light values (H, W, 3). Multiply to expose, then srgb().
 
     col: a colour per triangle, 0 to 1. coat: from paint(). L: from lamps().
-    shine: True for faces that glow by themselves. back: how bright the empty background is.
+    shine: True for faces that glow by themselves. back: how bright the empty background is. soft: from soften().
     """
     aim, ring, lights = L
     glow, room, R = np.array(ring.glow), np.array(ring.room), ring.dots
@@ -170,6 +197,14 @@ def shade(T, col, coat, N, good, L, eye, look, half, W, H, shine=None, back=1):
     m = F >= 0
     F, p = F[m], P[m]
     nn = N[F]
+    if soft is not None:  # the direction between the three corners
+        a, b, c = T[F, 0], T[F, 1], T[F, 2]
+        full = np.cross(b - a, c - a)
+        size = (full * full).sum(1) + 1e-18
+        wb = (np.cross(p - a, c - a) * full).sum(1) / size
+        wc = (np.cross(b - a, p - a) * full).sum(1) / size
+        nn = (1 - wb - wc)[:, None] * soft[F, 0] + wb[:, None] * soft[F, 1] + wc[:, None] * soft[F, 2]
+        nn /= np.linalg.norm(nn, axis=1)[:, None] + 1e-12
     colour = lin(col[F])
     rough2 = (coat[0][F] ** 2) ** 2
     mirror = coat[1][F]

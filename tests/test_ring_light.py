@@ -27,4 +27,12 @@ class Light(unittest.TestCase):
         T=floor(0,30); a=draw(T,4); b=draw(T,4,ring=R._replace(glow=(44.,22.,22.),room=(0,0,0))); c=draw(T,4,ring=R._replace(room=(0,0,0))); self.assertAlmostEqual((b/c)[40,40,0],2,places=6); self.assertAlmostEqual((b/c)[40,40,1],1,places=6); self.assertTrue((a>c).all())
     def test_picture_does_the_same_in_one_call(self):
         T=floor(0,30); one=L.picture(T,np.full((2,3),.8),EYE,LOOK,UPV,20.,81,81,ring=R._replace(count=4)); self.assertLess(abs(one-draw(T,4)).max(),1e-4)
+    def test_soft_corners_point_out_of_a_ball_and_a_box_stays_sharp(self):
+        a,b=np.linspace(0,np.pi,13),np.linspace(0,2*np.pi,25); p=np.stack([np.sin(a)[:,None]*np.cos(b),np.sin(a)[:,None]*np.sin(b),np.cos(a)[:,None]*np.ones(25)],-1); A,B,C,D=p[:-1,:-1],p[1:,:-1],p[1:,1:],p[:-1,1:]
+        T=np.concatenate([np.stack([A,B,C],2).reshape(-1,3,3),np.stack([A,C,D],2).reshape(-1,3,3)]); T=T[L.faces(T)[1]]; self.assertGreater((L.soften(T)*T).sum(2).min(),.99); self.assertLess((np.repeat(L.faces(T)[0][:,None],3,1)*T).sum(2).min(),.99)
+        e=np.concatenate([floor(0,1),quad((-1,-1,-2),(1,-1,-2),(1,-1,0),(-1,-1,0))]); self.assertLess(abs(L.soften(e)-L.faces(e)[0][:,None]).max(),1e-9)
+    def test_soft_changes_nothing_on_a_flat_floor_and_smooths_a_fold(self):
+        def two(T,soft): N,g=L.faces(T); return L.shade(T,np.full((len(T),3),.8),L.paint(np.zeros(len(T),bool)),N,g,L.lamps(T,N,g,EYE,LOOK,UPV,R._replace(count=4)),EYE,LOOK,20.,81,81,soft=L.soften(T) if soft else None)
+        self.assertLess(abs(two(floor(0,30),True)-two(floor(0,30),False)).max(),1e-9)
+        fold=np.concatenate([quad((-9,-30,0),(0,-30,0),(0,30,0),(-9,30,0)),quad((0,-30,0),(9,-30,-6),(9,30,-6),(0,30,0))]); jump=lambda im: abs(np.diff(im[30,30:51,0])).max(); self.assertLess(jump(two(fold,True)),.5*jump(two(fold,False)))
 if __name__=='__main__': unittest.main()

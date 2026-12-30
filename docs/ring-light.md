@@ -19,6 +19,7 @@ screen = (srgb(light * 1.6) * 255).astype('u1')
 - `half`: half the camera's view across, in degrees.
 - `Ring(...)`: sizes, brightness, room light, number of small lights, shadow tolerance. Lengths are inches by default; for millimetres multiply `inner`, `outer`, `up` and `skin` by 25.4 and leave the brightness alone.
 - Draw at twice the size and shrink for smooth edges.
+- Round shapes that should look round: pass `soft=soften(T)` to `shade`. Edges sharper than 50 degrees stay sharp.
 - Several views of one moment (a wide view and the camera's own view): call `lamps` once and `shade` per view.
 
 ## How good is it
